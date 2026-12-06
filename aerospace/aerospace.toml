@@ -269,16 +269,22 @@ alt-shift-s = 'move-workspace-to-monitor --wrap-around next'
 #   aerospace list-windows --all --format '%{app-bundle-id} | %{app-name}'
 # =============================================================================
 
-# --- a. Smart tiling (must stay FIRST) ---------------------------------------
-# Runs for EVERY new window, then the rules below still apply. smart-tile.sh
-# waits for them to place the window, then re-grids the workspace once it has
-# 3+ windows. It only runs on new windows, so manual moves stick.
-# Skips ws9 and fullscreen. Manual re-grid: alt-shift-m.
+# --- a. Tile everything + smart tiling (must stay FIRST) ---------------------
+# Runs for EVERY new window, then the rules below still apply.
+# 'layout tiling': nothing floats unless asked. AeroSpace's dialog heuristic
+# floats any window without a fullscreen button (Outlook messages, settings,
+# some app dialogs), and floating windows are left out of every grid. Only
+# the explicit 'layout floating' rules in section b, or ctrl-t /
+# alt-shift-t, make a window float.
+# smart-tile.sh waits for the rules to place the window, then re-grids the
+# workspace once it has 3+ windows. It only runs on new windows, so manual
+# moves stick. Skips ws9 and fullscreen. Manual re-grid: alt-shift-m.
 [[on-window-detected]]
 check-further-callbacks = true
-run = 'exec-and-forget /bin/bash ~/.config/aerospace/smart-tile.sh'
+run = ['layout tiling', 'exec-and-forget /bin/bash ~/.config/aerospace/smart-tile.sh']
 
-# --- b. Floating -------------------------------------------------------------
+# --- b. Floating (explicit only) ---------------------------------------------
+# The ONLY windows that float. Add an app here to float it on purpose.
 
 # Flameshot capture overlay must float so it can cover the screen.
 [[on-window-detected]]

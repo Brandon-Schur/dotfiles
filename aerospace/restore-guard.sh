@@ -52,6 +52,11 @@ check() {
     sort -u "$KNOWN" <(echo "$cur") -o "$KNOWN"
 
     for id in $restored; do
+        # A window that comes back floating was floated on purpose (ctrl-t or
+        # a section b rule; everything else is tiled on detection). Re-running
+        # the rules would tile it, so leave it as it is.
+        "$AEROSPACE" list-windows --monitor all --format '%{window-id} %{window-layout}' \
+            | grep -q "^$id floating$" && continue
         "$AEROSPACE" run-callback --window-id "$id" on-window-detected >/dev/null 2>&1
     done
 }
