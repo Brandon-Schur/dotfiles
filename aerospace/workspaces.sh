@@ -8,8 +8,8 @@
 #   ws | desk (3 displays)   | laptop only
 #   ---+---------------------+-------------
 #    1 | Slack               | Slack
-#    2 | Vivaldi             | Vivaldi + Zoom meeting
-#    3 | Ghostty             | Dashboard
+#    2 | Vivaldi             | Vivaldi
+#    3 | Ghostty             | Dashboard + Zoom meeting
 #    4 | Zoom meeting        | Ghostty
 #    5 | Dashboard           | Outlook
 #    6 | Outlook             | -
@@ -43,7 +43,7 @@ ws_for() {
         laptop:dashboard) echo 3 ;;
         laptop:ghostty)   echo 4 ;;
         laptop:outlook)   echo 5 ;;
-        laptop:meeting)   echo 2 ;;
+        laptop:meeting)   echo 3 ;;
         laptop:spotify)   echo 8 ;;
         laptop:park)      echo 9 ;;
     esac

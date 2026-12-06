@@ -25,12 +25,10 @@
 #
 # Left alone (other scripts own these layouts):
 #   - workspace 9 (grid-workspace.sh parking grid)
-#   - any workspace with a Zoom window (zoom-route.sh sizes the meeting window)
 #   - workspaces with a fullscreen window or an accordion root
 
 AEROSPACE=/opt/homebrew/bin/aerospace
 SKIP_WS="9"
-SKIP_APP="us.zoom.xos"
 
 # Let earlier/later on-window-detected rules (move-node-to-workspace, the
 # async Ghostty first-window move) finish placing the window.
@@ -70,7 +68,7 @@ build_grid() {
         '%{window-id}|%{window-layout}|%{workspace-root-container-layout}|%{window-is-fullscreen}|%{app-bundle-id}')
     [ -n "$info" ] || return
 
-    echo "$info" | awk -F'|' -v app="$SKIP_APP" '$4 == "true" || $5 == app { f = 1 } END { exit !f }' && return
+    echo "$info" | awk -F'|' '$4 == "true" { f = 1 } END { exit !f }' && return
 
     root=$(echo "$info" | head -1 | cut -d'|' -f3)
     case "$root" in

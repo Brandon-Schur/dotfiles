@@ -46,5 +46,8 @@ meeting_ws=$(ws_for meeting "$PROFILE")
 while IFS='|' read -r id title; do
     [[ "$title" =~ "Zoom Meeting" ]] && move "$id" "$meeting_ws"
 done
+# Meetings join the default grid on their workspace.
+"$AEROSPACE" balance-sizes --workspace "$meeting_ws" >/dev/null 2>&1
+/bin/bash "$DIR/smart-tile.sh" "$meeting_ws"
 
 /bin/bash "$DIR/relayout-all.sh"

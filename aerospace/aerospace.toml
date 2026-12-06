@@ -20,6 +20,7 @@
 #   first-window-to-workspace.sh  send only an app's first window to a workspace
 #   workspaces.sh               laptop/desk app -> workspace tables (edit here)
 #   route.sh                    send a new window to its role's workspace
+#   restore-guard.sh            re-apply rules to windows restored from minimize/hide
 #   apply-profile.sh            re-sort open windows on dock/undock (alt-shift-p)
 #
 # Notes:
@@ -76,8 +77,12 @@ exec-on-workspace-change = [
 # Window focus change: notify SketchyBar (focused-window state icon),
 # re-grid workspace 9 if its set of windows changed, and put 2 windows back
 # side by side if a window leaving a smart-tile grid left them stacked.
+# restore-guard.sh re-runs the window rules for windows restored from
+# minimize / hidden apps, which AeroSpace otherwise drops on the focused
+# workspace without routing or tiling them.
 on-focus-changed = [
     'exec-and-forget /opt/homebrew/bin/sketchybar --trigger aerospace_focus_change',
+    'exec-and-forget /bin/bash ~/.config/aerospace/restore-guard.sh',
     'exec-and-forget /bin/bash ~/.config/aerospace/grid-workspace.sh 9 --if-changed',
     'exec-and-forget /bin/bash ~/.config/aerospace/fix-pair-orientation.sh',
 ]
@@ -268,7 +273,7 @@ alt-shift-s = 'move-workspace-to-monitor --wrap-around next'
 # Runs for EVERY new window, then the rules below still apply. smart-tile.sh
 # waits for them to place the window, then re-grids the workspace once it has
 # 3+ windows. It only runs on new windows, so manual moves stick.
-# Skips ws9, workspaces with Zoom, and fullscreen. Manual re-grid: alt-shift-m.
+# Skips ws9 and fullscreen. Manual re-grid: alt-shift-m.
 [[on-window-detected]]
 check-further-callbacks = true
 run = 'exec-and-forget /bin/bash ~/.config/aerospace/smart-tile.sh'
@@ -294,8 +299,9 @@ run = 'layout floating'
 # run = 'layout floating'
 
 # --- c. Zoom -----------------------------------------------------------------
-# Bundle id us.zoom.xos (app-name "Zoom"). Meeting windows are tiled side by
-# side (h_tiles) as the LEFT window at MEETING_WIDTH_PCT of the monitor.
+# Bundle id us.zoom.xos (app-name "Zoom"). Meeting windows join the default
+# grid on the profile's "meeting" workspace (equal halves, smart-tile.sh for
+# 3+); on the laptop that's shared with the Dashboard.
 # Zoom usually sets the "Zoom Meeting" title AFTER the window appears, so the
 # title rule often misses; zoom-route.sh (called by both rules) polls the title
 # and moves the window to the profile's "meeting" workspace (workspaces.sh).
@@ -303,7 +309,7 @@ run = 'layout floating'
 [[on-window-detected]]
 if.app-id = 'us.zoom.xos'
 if.window-title-regex-substring = 'Zoom Meeting'
-run = ['layout tiling', 'layout h_tiles', 'exec-and-forget /bin/bash ~/.config/aerospace/zoom-route.sh']
+run = ['layout tiling', 'exec-and-forget /bin/bash ~/.config/aerospace/zoom-route.sh']
 
 # Any other Zoom window (e.g. "Zoom Workplace") -> parked on 9 (see d).
 [[on-window-detected]]
