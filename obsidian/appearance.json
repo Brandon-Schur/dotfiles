@@ -2,6 +2,7 @@
   "showRibbon": false,
   "cssTheme": "Minimal",
   "enabledCssSnippets": [
-    "bschur_custom"
+    "bschur_custom",
+    "multi-column"
   ]
 }
