@@ -4,7 +4,7 @@
 Page 0 (main call page)                     Page 1 (More)
   Share RaiseHand Mute  Video  Leave           🐱think 😮    💯    🔥
   👍    👏        Timer 😂     🎉              Record  Chat  People
-  ➕    🙌        Clock 🏠Home More ▸                               🏠Home ◀Back
+  ➕    More ▸    Clock 🏠Home ⏺Wisp                              🏠Home ◀Back
 
 👍 👏 ❤️ 😂 🎉 😮 use the Elgato Zoom plugin (Zoom's native reactions); the rest use
 zoomctl to drive Zoom's emoji picker.
@@ -78,10 +78,12 @@ page0 = {
     "0,1": react("thumbsup"), "1,1": react("clap"),
     "2,1": act(MINE, "com.bschur.zoomcall.calltimer", "Call Timer", {}),
     "3,1": react("joy"), "4,1": react("tada"),
-    "0,2": picker("plus"), "1,2": picker("raised"),
+    "0,2": picker("plus"),
+    "1,2": act(MINE, "com.bschur.zoomcall.page", "More", {"page": 1}, image="k-more"),
     "2,2": act(MINE, "com.bschur.zoomcall.clock", "Clock", {}),
     "3,2": act(MINE, "com.bschur.zoomcall.home", "Home", {}, image="k-home"),
-    "4,2": act(MINE, "com.bschur.zoomcall.page", "More", {"page": 1}, image="k-more"),
+    # Wisp transcript start/stop + time tracking (image drawn live by the plugin), same as home 4,2.
+    "4,2": act(MINE, "com.bschur.zoomcall.wisp", "Wisp Recording", {}),
 }
 
 page1 = {
