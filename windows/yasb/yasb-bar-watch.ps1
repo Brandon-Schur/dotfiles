@@ -156,7 +156,9 @@ function Test-ImmersiveWindow([IntPtr]$hWnd) {
     $class = New-Object System.Text.StringBuilder 256
     [void][YasbBarWatchWin32]::GetClassName($hWnd, $class, 256)
     $cls = $class.ToString()
-    if (($script:excludedClasses -contains $cls) -or $cls.EndsWith('QWindowIcon')) { return $false }
+    # Komorebi draws full-size WS_POPUP border overlays around windows; they look
+    # like borderless-fullscreen windows but are never the user's immersive window.
+    if (($script:excludedClasses -contains $cls) -or $cls.EndsWith('QWindowIcon') -or $cls.StartsWith('komoborder')) { return $false }
 
     $wpid = 0
     [void][YasbBarWatchWin32]::GetWindowThreadProcessId($hWnd, [ref]$wpid)
