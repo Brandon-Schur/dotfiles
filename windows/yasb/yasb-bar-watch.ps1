@@ -120,6 +120,31 @@ function Get-Screens {
     return $script:screensForHandles
 }
 
+# yasbc has no "query" command, so read the real bar visibility from YASB's own
+# "YasbBar" windows. Without this, a bar hidden by another process leaves the cached state below wrong, and the bar can stay
+# stuck hidden after that window closes.
+function Get-ActualBarHidden {
+    $script:actualBarHidden = @{}
+    $cb = [YasbBarWatchWin32+EnumProc] {
+        param($hWnd, $data)
+        $title = New-Object System.Text.StringBuilder 64
+        [void][YasbBarWatchWin32]::GetWindowText($hWnd, $title, 64)
+        if ($title.ToString() -ne 'YasbBar') { return $true }
+        $mi = New-Object YasbBarWatchWin32+MONITORINFO
+        $mi.cbSize = [System.Runtime.InteropServices.Marshal]::SizeOf($mi)
+        if (-not [YasbBarWatchWin32]::GetMonitorInfo([YasbBarWatchWin32]::MonitorFromWindow($hWnd, 2), [ref]$mi)) { return $true }
+        foreach ($s in $script:screensForHandles) {
+            if ($s.X -eq $mi.rcMonitor.Left -and $s.Y -eq $mi.rcMonitor.Top) {
+                $script:actualBarHidden[$s.Name] = -not [YasbBarWatchWin32]::IsWindowVisible($hWnd)
+                break
+            }
+        }
+        return $true
+    }
+    [void][YasbBarWatchWin32]::EnumWindows($cb, [IntPtr]::Zero)
+    return $script:actualBarHidden
+}
+
 function Test-ImmersiveWindow([IntPtr]$hWnd) {
     if ($hWnd -eq [IntPtr]::Zero) { return $false }
     if (-not [YasbBarWatchWin32]::IsWindowVisible($hWnd)) { return $false }
@@ -295,9 +320,15 @@ while ($true) {
                 $candidateTicks = 0
             }
 
+            $actualBars = Get-ActualBarHidden
             foreach ($s in $screens) {
                 if ($s.Handle -eq [IntPtr]::Zero) { continue }
                 $desiredHidden = ($activeHandle -ne [IntPtr]::Zero -and $s.Handle -eq $activeHandle)
+                # Trust the real window state when available so an external
+                # hide/show cannot leave the cached state (and the bar) stuck.
+                if ($actualBars.ContainsKey($s.Name)) {
+                    $script:barHidden[$s.Name] = [bool]$actualBars[$s.Name]
+                }
                 $isHidden = [bool]$script:barHidden[$s.Name]
 
                 if ($desiredHidden -and -not $isHidden) {
@@ -307,6 +338,10 @@ while ($true) {
                     Write-WatchLog "$($s.Name): immersive window; bar hidden"
                 }
                 elseif (-not $desiredHidden -and $isHidden) {
+                    # Another process can hide the bar immediately. While that
+                    # window is still settling into a monitor with an immersive
+                    # window, leave it hidden instead of flickering it back on.
+                    if ($filled.ContainsKey($s.Handle)) { continue }
                     & $yasbc show-bar --screen $s.Name | Out-Null
                     $script:barHidden[$s.Name] = $false
                     if ($s.Name -eq 'Odyssey G7') { Set-PrimaryWorkAreaOffset -BarHidden $false }
