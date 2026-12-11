@@ -1,11 +1,13 @@
 # Per-monitor YASB bar visibility, with no game/process list.
 #
 # Hides the bar on the monitor hosting a maximized or borderless-fullscreen
-# window. The primary bar runs with windows_app_bar: false so games can use the
-# whole monitor; while that bar is visible, this script applies the equivalent
-# komorebi work-area offset so normal windows still start below it. The offset
-# is removed when the bar hides. The secondary bar reserves space through
-# Windows itself. Only one bar is hidden at a time.
+# window, but only for bars whose YASB config sets hide_on_fullscreen: true.
+# Bars with it false (the secondary bar) are always kept visible. The primary bar
+# runs with windows_app_bar: false so games can use the whole monitor; while that
+# bar is visible, this script applies the equivalent komorebi work-area offset so
+# normal windows still start below it. The offset is removed when the bar hides.
+# The secondary bar reserves space through Windows itself. Only one bar is hidden
+# at a time.
 #
 # Bar visibility is tracked locally because yasbc has no "query" command. State
 # is reset when YASB restarts, which also refreshes the cached screen handles.
@@ -145,6 +147,45 @@ function Get-ActualBarHidden {
     return $script:actualBarHidden
 }
 
+# The watcher must not hide a bar that YASB is configured to keep visible. Read
+# each bar's `screens` list and `hide_on_fullscreen` flag from config.yaml once at
+# startup; screens missing from the map default to hiding so an unparsed config
+# cannot silently disable the game-monitor behaviour.
+function Get-HideOnFullscreenScreens {
+    $map = @{}
+    $path = 'C:\Users\Brandon\.config\yasb\config.yaml'
+    if (-not (Test-Path $path)) { return $map }
+
+    $inBars = $false
+    $screens = New-Object System.Collections.Generic.List[string]
+    $hide = $false
+    foreach ($line in (Get-Content -LiteralPath $path)) {
+        if ($line -match '^bars:\s*$') { $inBars = $true; continue }
+        if (-not $inBars) { continue }
+        if ($line -match '^\S') {
+            # Left the bars block (e.g. the top-level widgets: key).
+            foreach ($n in $screens) { $map[$n] = $hide }
+            break
+        }
+        if ($line -match '^\s{2}[^\s:][^:]*:\s*$') {
+            # New bar block; flush the previous one.
+            foreach ($n in $screens) { $map[$n] = $hide }
+            $screens.Clear()
+            $hide = $false
+            continue
+        }
+        if ($line -match '^\s{4}-\s*(.+?)\s*$') {
+            $screens.Add($Matches[1])
+            continue
+        }
+        if ($line -match '^\s{6}hide_on_fullscreen:\s*(\S+)') {
+            $hide = $Matches[1].ToLower() -in @('true', 'yes', 'on', '1')
+        }
+    }
+    if ($inBars) { foreach ($n in $screens) { $map[$n] = $hide } }
+    return $map
+}
+
 function Test-ImmersiveWindow([IntPtr]$hWnd) {
     if ($hWnd -eq [IntPtr]::Zero) { return $false }
     if (-not [YasbBarWatchWin32]::IsWindowVisible($hWnd)) { return $false }
@@ -219,6 +260,7 @@ function Get-ImmersiveMonitors {
 }
 
 $screens = Get-Screens
+$script:hideOnFullscreenScreens = Get-HideOnFullscreenScreens
 $activeHandle = [IntPtr]::Zero
 $hasCandidate = $false
 $candidateHandle = [IntPtr]::Zero
@@ -256,6 +298,7 @@ while ($true) {
             if ($yasbId -ne 0) {
                 Write-WatchLog "YASB process $yasbId; re-evaluating bars"
                 $screens = Get-Screens
+                $script:hideOnFullscreenScreens = Get-HideOnFullscreenScreens
                 $script:barHidden = @{}
                 foreach ($s in $screens) { $script:barHidden[$s.Name] = $false }
                 # A fresh YASB shows its bar, so reserve space again until an
@@ -325,7 +368,14 @@ while ($true) {
             $actualBars = Get-ActualBarHidden
             foreach ($s in $screens) {
                 if ($s.Handle -eq [IntPtr]::Zero) { continue }
-                $desiredHidden = ($activeHandle -ne [IntPtr]::Zero -and $s.Handle -eq $activeHandle)
+                # Only bars that opted into hide_on_fullscreen may be hidden. The
+                # secondary bar sets it false and must stay visible even while a
+                # window fills its monitor.
+                $canHide = $true
+                if ($script:hideOnFullscreenScreens.ContainsKey($s.Name)) {
+                    $canHide = [bool]$script:hideOnFullscreenScreens[$s.Name]
+                }
+                $desiredHidden = ($canHide -and $activeHandle -ne [IntPtr]::Zero -and $s.Handle -eq $activeHandle)
                 # Trust the real window state when available so an external
                 # hide/show cannot leave the cached state (and the bar) stuck.
                 if ($actualBars.ContainsKey($s.Name)) {
@@ -343,7 +393,9 @@ while ($true) {
                     # Another process can hide the bar immediately. While that
                     # window is still settling into a monitor with an immersive
                     # window, leave it hidden instead of flickering it back on.
-                    if ($filled.ContainsKey($s.Handle)) { continue }
+                    # Bars that must stay visible (hide_on_fullscreen: false) skip
+                    # this guard so they are restored immediately.
+                    if ($canHide -and $filled.ContainsKey($s.Handle)) { continue }
                     & $yasbc show-bar --screen $s.Name | Out-Null
                     $script:barHidden[$s.Name] = $false
                     if ($s.Name -eq 'Odyssey G7') { Set-PrimaryWorkAreaOffset -BarHidden $false }
