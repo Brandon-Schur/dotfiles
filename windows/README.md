@@ -65,20 +65,29 @@ reproduces the AeroSpace `ceil(sqrt(n))` grid growth without a script:
 
 ## Dual monitor spacing
 
-- Primary monitor: 3840x2160 @ 150% scaling. YASB app-bar mode
-  (`windows_app_bar: true`) reserves the bar space via Windows.
-- Secondary monitor: 2560x1440 @ 100% scaling. With the taskbar pinned to the
-  bottom, Windows reserves the YASB app-bar space on **both** monitors, so no
-  static `work_area_offset` is needed. An old `top: 35` offset used to double
-  the gap (windows started 35px below the bar); remove it if you see that.
+- Primary monitor: 3840x2160 @ 150% scaling. The primary bar uses
+  `windows_app_bar: false` so fullscreen games can cover the whole monitor;
+  while the bar is visible, `yasb/yasb-bar-watch.ps1` applies a 54px
+  top/bottom Komorebi offset (36 logical px) and removes it when the bar hides.
+- Secondary monitor: 2560x1440 @ 100% scaling. The bar uses
+  `windows_app_bar: true`, so Windows reserves it (`rcWork.top = 36`).
+  Komorebi tiles from the full monitor, so a static `work_area_offset` here
+  would double the gap; the second monitor has none, and tiled windows start
+  at `y=38`, just below the 34px bar.
+- The secondary bar sets `hide_on_fullscreen: false`; the watcher only hides
+  bars that opt in, so it stays visible while the primary bar hides for games.
 - `default_workspace_padding` and `default_container_padding` are both `1`,
-  giving a 2px visual gap around windows.
+  giving a 2px visual gap around windows. While a fullscreen game covers the
+  primary monitor, the watcher zeroes both paddings on that workspace and
+  retiles, so the game reaches the monitor edges; the defaults are restored
+  when the game exits.
 - YASB bar padding is 1px on all sides.
 
 Runtime `komorebic monitor-work-area-offset` changes are additive on top of
-the config value and can double the gap — prefer editing `komorebi.json`
-and restarting Komorebi. Also note `komorebic reload-configuration` only
-reloads legacy configs; it does not reload `komorebi.json`.
+the config value and can double the gap — prefer editing `komorebi.json`.
+Komorebi only reloads legacy configs with `komorebic reload-configuration`;
+apply `komorebi.json` changes with
+`komorebic replace-configuration C:\Users\Brandon\komorebi.json`.
 
 ## Keybindings
 

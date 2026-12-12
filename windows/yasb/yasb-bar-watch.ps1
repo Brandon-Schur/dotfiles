@@ -73,9 +73,116 @@ function Write-WatchLog([string]$message) {
 # tile normal windows underneath it. Reproduce the old reserved band with a
 # runtime work-area offset while the bar is visible. 54 physical px is 36
 # logical px on this 150%-scaled monitor; equal top/bottom keeps padding even.
+# Read the offset komorebi actually has, so an external change (a manual
+# komorebic call, a fresh komorebi, a leftover helper) cannot leave the cached
+# value out of sync and strand the bar over or under the windows.
+function Get-PrimaryWorkAreaOffset {
+    $raw = & $komorebic state 2>$null | Out-String
+    if ([string]::IsNullOrWhiteSpace($raw)) { return $null }
+    try {
+        $state = $raw | ConvertFrom-Json
+        # Monitor index 0 is the Odyssey G7 (display_index_preferences pins it by
+        # serial); its Windows device name can change between sessions, so never
+        # match on "DISPLAY1".
+        $monitor = @($state.monitors.elements)[0]
+        if ($null -ne $monitor) {
+            $top = $monitor.work_area_offset.top
+            if ($null -eq $top -or "$top" -eq '') { return 0 }
+            return [int]$top
+        }
+    } catch { }
+    return $null
+}
+
+# Komorebi pads tiled windows by default. While a borderless game fills a
+# monitor, that 1px workspace/container padding shows up as a line around the
+# game, so game workspaces get 0. Read the configured defaults so restoring
+# never depends on a value cached before a watcher or komorebi restart.
+function Get-DefaultPadding {
+    $result = @{ Workspace = 1; Container = 1 }
+    try {
+        $config = Get-Content 'C:\Users\Brandon\komorebi.json' -Raw | ConvertFrom-Json
+        if ($null -ne $config.default_workspace_padding) { $result.Workspace = [int]$config.default_workspace_padding }
+        if ($null -ne $config.default_container_padding) { $result.Container = [int]$config.default_container_padding }
+    } catch { }
+    return $result
+}
+
+function Get-KomorebiState {
+    $raw = & $komorebic state 2>$null | Out-String
+    if ([string]::IsNullOrWhiteSpace($raw)) { return $null }
+    try { return ($raw | ConvertFrom-Json) } catch { return $null }
+}
+
+function Test-WorkspaceHasWindow($Workspace, [hashtable]$WindowIds) {
+    foreach ($container in $Workspace.containers.elements) {
+        if ($null -eq $container.windows) { continue }
+        foreach ($window in $container.windows.elements) {
+            if ($WindowIds.ContainsKey([int64]$window.hwnd)) { return $true }
+        }
+    }
+    if ($null -ne $Workspace.floating_windows) {
+        foreach ($window in $Workspace.floating_windows.elements) {
+            if ($WindowIds.ContainsKey([int64]$window.hwnd)) { return $true }
+        }
+    }
+    if ($null -ne $Workspace.maximized_window -and
+        $WindowIds.ContainsKey([int64]$Workspace.maximized_window.hwnd)) { return $true }
+    if ($null -ne $Workspace.monocle_container -and $null -ne $Workspace.monocle_container.windows) {
+        foreach ($window in $Workspace.monocle_container.windows.elements) {
+            if ($WindowIds.ContainsKey([int64]$window.hwnd)) { return $true }
+        }
+    }
+    return $false
+}
+
+function Sync-GamePadding([hashtable]$GameWindows) {
+    if ($GameWindows.Count -eq 0 -and -not $script:paddingDirty) { return }
+    $state = Get-KomorebiState
+    if ($null -eq $state) { return }
+
+    $ids = @{}
+    foreach ($hWnd in $GameWindows.Keys) { $ids[$hWnd.ToInt64()] = $true }
+
+    $changed = $false
+    $monitors = @($state.monitors.elements)
+    for ($mi = 0; $mi -lt $monitors.Count; $mi++) {
+        $workspaces = @($monitors[$mi].workspaces.elements)
+        for ($wi = 0; $wi -lt $workspaces.Count; $wi++) {
+            $workspace = $workspaces[$wi]
+            if ([string]::IsNullOrWhiteSpace($workspace.name)) { continue }
+            $hostsGame = ($ids.Count -gt 0) -and (Test-WorkspaceHasWindow $workspace $ids)
+            $workspacePadding = if ($hostsGame) { 0 } else { [int]$script:defaultPadding.Workspace }
+            $containerPadding = if ($hostsGame) { 0 } else { [int]$script:defaultPadding.Container }
+            # Komorebi serializes unset (default) padding as null, so treat null
+            # as the configured default instead of 0.
+            $actualWorkspace = if ($null -eq $workspace.workspace_padding -or "$($workspace.workspace_padding)" -eq '') { [int]$script:defaultPadding.Workspace } else { [int]$workspace.workspace_padding }
+            $actualContainer = if ($null -eq $workspace.container_padding -or "$($workspace.container_padding)" -eq '') { [int]$script:defaultPadding.Container } else { [int]$workspace.container_padding }
+            if ($actualWorkspace -ne $workspacePadding) {
+                & $komorebic workspace-padding $mi $wi $workspacePadding 2>$null | Out-Null
+                $changed = $true
+            }
+            if ($actualContainer -ne $containerPadding) {
+                & $komorebic container-padding $mi $wi $containerPadding 2>$null | Out-Null
+                $changed = $true
+            }
+        }
+    }
+
+    # Padding changes only take effect on the next retile.
+    if ($changed) { & $komorebic retile 2>$null | Out-Null }
+    $script:paddingDirty = ($GameWindows.Count -gt 0 -or $changed)
+}
+
 function Set-PrimaryWorkAreaOffset([bool]$BarHidden, [bool]$Force = $false) {
     $offset = if ($BarHidden) { 0 } else { 54 }
-    if (-not $Force -and $script:primaryOffset -eq $offset) { return }
+    if (-not $Force) {
+        $actual = Get-PrimaryWorkAreaOffset
+        if ($null -ne $actual) {
+            if ($actual -eq $offset) { $script:primaryOffset = $offset; return }
+        }
+        elseif ($script:primaryOffset -eq $offset) { return }
+    }
     & $komorebic monitor-work-area-offset 0 0 $offset 0 $offset 2>$null | Out-Null
     $script:primaryOffset = $offset
 }
@@ -123,8 +230,9 @@ function Get-Screens {
 }
 
 # yasbc has no "query" command, so read the real bar visibility from YASB's own
-# "YasbBar" windows. Without this, a bar hidden by another process leaves the cached state below wrong, and the bar can stay
-# stuck hidden after that window closes.
+# "YasbBar" windows. Without this, a bar hidden by another process leaves the
+# cached state below wrong, and the bar can stay stuck hidden after that
+# window closes.
 function Get-ActualBarHidden {
     $script:actualBarHidden = @{}
     $cb = [YasbBarWatchWin32+EnumProc] {
@@ -239,24 +347,56 @@ function Test-ImmersiveWindow([IntPtr]$hWnd) {
     return ((($style -band 2147483648) -ne 0))
 }
 
+# A full-monitor borderless/popup window is a game or media player, not a normal
+# tiled app. Mark it as a game so its monitor keeps the bar hidden even when the
+# game is not the foreground window, and so its workspace loses the 1px padding
+# that would otherwise draw a line around it.
+function Test-GameWindow([IntPtr]$hWnd) {
+    $wpid = 0
+    [void][YasbBarWatchWin32]::GetWindowThreadProcessId($hWnd, [ref]$wpid)
+    if ($script:immersiveIds -contains $wpid) { return $true }
+    # A maximized app is captionless too, but it is not a fullscreen game.
+    if ([YasbBarWatchWin32]::IsZoomed($hWnd)) { return $false }
+
+    $rect = New-Object YasbBarWatchWin32+RECT
+    [void][YasbBarWatchWin32]::GetWindowRect($hWnd, [ref]$rect)
+    $monitor = [YasbBarWatchWin32]::MonitorFromWindow($hWnd, 2)
+    $mi = New-Object YasbBarWatchWin32+MONITORINFO
+    $mi.cbSize = [System.Runtime.InteropServices.Marshal]::SizeOf($mi)
+    if (-not [YasbBarWatchWin32]::GetMonitorInfo($monitor, [ref]$mi)) { return $false }
+
+    $monW = $mi.rcMonitor.Right - $mi.rcMonitor.Left
+    $monH = $mi.rcMonitor.Bottom - $mi.rcMonitor.Top
+    $winW = $rect.Right - $rect.Left
+    $winH = $rect.Bottom - $rect.Top
+    # A game fills the monitor. A tiled window only fills the work area, which is
+    # smaller than the monitor while the bar is reserved, so it never matches.
+    if ($winW -lt ($monW - 8) -or $winH -lt ($monH - 8)) { return $false }
+
+    $style = [YasbBarWatchWin32]::GetWindowLong($hWnd, -16)
+    $popup = (($style -band 2147483648) -ne 0)
+    $borderless = (($style -band 0x00C00000) -eq 0)
+    return ($popup -or $borderless)
+}
+
 function Get-ImmersiveMonitors {
     $script:filled = @{}
     $script:gameFilled = @{}
+    $script:gameWindows = @{}
     $cb = [YasbBarWatchWin32+EnumProc] {
         param($hWnd, $data)
         if (Test-ImmersiveWindow $hWnd) {
             $hMon = [YasbBarWatchWin32]::MonitorFromWindow($hWnd, 2)
             $script:filled[$hMon] = $true
-            $wpid = 0
-            [void][YasbBarWatchWin32]::GetWindowThreadProcessId($hWnd, [ref]$wpid)
-            if ($script:immersiveIds -contains $wpid) {
+            if (Test-GameWindow $hWnd) {
                 $script:gameFilled[$hMon] = $true
+                $script:gameWindows[$hWnd] = $true
             }
         }
         return $true
     }
     [void][YasbBarWatchWin32]::EnumWindows($cb, [IntPtr]::Zero)
-    return @{ All = $script:filled; Game = $script:gameFilled }
+    return @{ All = $script:filled; Game = $script:gameFilled; GameWindows = $script:gameWindows }
 }
 
 $screens = Get-Screens
@@ -270,6 +410,9 @@ $lastKomorebiId = 0
 $script:barHidden = @{}
 $script:primaryOffset = $null
 $script:settleUntil = [datetime]::MinValue
+$script:defaultPadding = Get-DefaultPadding
+$script:paddingDirty = $true
+$loopTicks = 0
 
 while ($true) {
     if (-not (Test-Path $pauseFile)) {
@@ -286,6 +429,8 @@ while ($true) {
             if ($komorebiId -ne 0) {
                 # A fresh komorebi loses runtime offsets, so re-apply the one
                 # that matches the current primary bar state.
+                $script:defaultPadding = Get-DefaultPadding
+                $script:paddingDirty = $true
                 Set-PrimaryWorkAreaOffset -BarHidden ([bool]$script:barHidden['Odyssey G7']) -Force $true
             }
         }
@@ -318,6 +463,7 @@ while ($true) {
         if ($yasbId -ne 0) {
             $immersive = Get-ImmersiveMonitors
             $filled = $immersive.All
+            Sync-GamePadding $immersive.GameWindows
             $fg = [YasbBarWatchWin32]::GetForegroundWindow()
             $fgMonitor = [IntPtr]::Zero
             if (Test-ImmersiveWindow $fg) {
@@ -402,6 +548,19 @@ while ($true) {
                     Write-WatchLog "$($s.Name): no immersive window; bar shown"
                 }
             }
+        }
+
+        # Reconcile the primary offset periodically instead of only on bar
+        # transitions. This catches external changes (a manual komorebic call, a
+        # leftover helper, a fresh komorebi) without querying state every tick.
+        $loopTicks++
+        if ($loopTicks -ge 14) {
+            $loopTicks = 0
+            $g7Hidden = $false
+            if ($script:barHidden.ContainsKey('Odyssey G7')) {
+                $g7Hidden = [bool]$script:barHidden['Odyssey G7']
+            }
+            Set-PrimaryWorkAreaOffset -BarHidden $g7Hidden
         }
     }
     Start-Sleep -Milliseconds $intervalMs
