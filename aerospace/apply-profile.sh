@@ -8,8 +8,10 @@
 #                 (used by SketchyBar's display_change hook).
 #   no args       always apply (alt-shift-p).
 #
-# Ghostty: only moved when exactly one terminal is open (extra terminals
-# stay where you put them). Zoom meeting windows follow the "meeting" role.
+# Ghostty: ALL open terminals move to the ghostty workspace. (New terminals
+# opened later still follow first-window-to-workspace.sh: only the first one
+# goes home.) Zoom meeting windows follow the "meeting" role.
+# Also run once at AeroSpace startup (after-startup-command in aerospace.toml).
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$DIR/workspaces.sh"
@@ -36,7 +38,6 @@ for role in slack vivaldi dashboard outlook spotify ghostty; do
     ws=$(ws_for "$role" "$PROFILE")
     app=$(app_for "$role")
     ids=($("$AEROSPACE" list-windows --monitor all --app-bundle-id "$app" --format '%{window-id}' 2>/dev/null))
-    [ "$role" = ghostty ] && [ "${#ids[@]}" -ne 1 ] && continue
     for id in "${ids[@]}"; do move "$id" "$ws"; done
 done
 

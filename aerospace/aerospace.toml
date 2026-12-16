@@ -41,9 +41,12 @@ automatically-unhide-macos-hidden-apps = false
 
 # Start SketchyBar, then re-apply window frames at 3s and 10s so windows
 # restored at launch (e.g. Outlook) don't stay stretched across monitors.
+# apply-profile.sh (after 2s, once startup rules have run) re-sorts windows
+# that were already open, including every Ghostty terminal.
 after-startup-command = [
     'exec-and-forget /opt/homebrew/bin/sketchybar',
     'exec-and-forget /bin/bash ~/.config/aerospace/relayout-all.sh 3 10',
+    'exec-and-forget /bin/sleep 2 && /bin/bash ~/.config/aerospace/apply-profile.sh',
 ]
 
 # =============================================================================
