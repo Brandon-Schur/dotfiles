@@ -2,16 +2,16 @@
 #SingleInstance Force
 
 ;============================================================
-; Komorebi workspaces
+; MISC
 ;============================================================
 
+; Komorebi workspaces
 ; Explorer owns win+1..4 before whkd can see them, so handle these here.
 ; Workspaces: 1,3 on monitor 0 and 2,4 on monitor 1 (key N = workspace N).
-#1::Run('"C:\Program Files\komorebi\bin\komorebic.exe" move-to-monitor-workspace 0 0', , "Hidden")
-#2::Run('"C:\Program Files\komorebi\bin\komorebic.exe" move-to-monitor-workspace 1 0', , "Hidden")
-#3::Run('"C:\Program Files\komorebi\bin\komorebic.exe" move-to-monitor-workspace 0 1', , "Hidden")
-#4::Run('"C:\Program Files\komorebi\bin\komorebic.exe" move-to-monitor-workspace 1 1', , "Hidden")
-
+#1::Run('"C:\Program Files\komorebi\bin\komorebic.exe" focus-monitor-workspace 0 0', , "Hidden")
+#2::Run('"C:\Program Files\komorebi\bin\komorebic.exe" focus-monitor-workspace 1 0', , "Hidden")
+#3::Run('"C:\Program Files\komorebi\bin\komorebic.exe" focus-monitor-workspace 0 1', , "Hidden")
+#4::Run('"C:\Program Files\komorebi\bin\komorebic.exe" focus-monitor-workspace 1 1', , "Hidden")
 
 #h:: {
     DllCall("PowrProf\SetSuspendState", "Int", 1, "Int", 0, "Int", 0)
@@ -66,27 +66,85 @@ return
 }
 
 ;============================================================
+; END MISC
+;============================================================
+
+;============================================================
+; Monitor Dimming
+;============================================================
+
+; TODO: add monitor dimming here
+
+;============================================================
+; END Monitor Dimming
+;============================================================
+
+;============================================================
+; AOE4
+;============================================================
+
 ; AoE4 Simple Hotkey Script
 ;
 ; See README.md in C:\Users\Brandon\Documents\dotfiles\windows\autohotkey
 ; for bindings, Logitech button mapping, and maintenance notes.
 ;
 ; Logitech:
-;   lower thumb button -> F8 (smart add)
-;   forward side button -> Ctrl
+;   lower thumb button -> F8 (select all idle military)
+;   forward side button -> Ctrl (tap alone = smart add)
 ;   back side button -> MouseX1 (left untouched for AoE4)
 ;   Esc -> F9
-;============================================================
 
 #HotIf WinActive("ahk_exe RelicCardinal.exe")
 HotIfWinActive "ahk_exe RelicCardinal.exe" ; #HotIf only applies to :: hotkeys; HotIfWinActive scopes Hotkey() calls
 
 ;------------------------------------------------------------
-; Space behaves as Shift
+; Space behaves as Shift when held, Space when tapped
+;
+; - Hold Space: acts as Shift (for shift-queue/shift-modifier use).
+; - Tap+release Space with no other key/mouse used: sends Space.
+; - Physical Shift is still required for the detach macro.
 ;------------------------------------------------------------
 
-*Space::Send("{Shift Down}")
-*Space Up::Send("{Shift Up}")
+global SpaceTapPending := false
+
+#InputLevel 1
+$*Space::
+{
+    global SpaceTapPending
+    if SpaceTapPending
+        return
+    SpaceTapPending := true
+    Send("{Blind}{Shift Down}")
+}
+
+$*Space Up::
+{
+    global SpaceTapPending
+    Send("{Blind}{Shift Up}")
+    wasPending := SpaceTapPending
+    SpaceTapPending := false
+    ; Tap = released Space without using it as a modifier (no other key/mouse).
+    if (wasPending && A_PriorKey = "Space") {
+        prevLevel := A_SendLevel
+        SendLevel(0)
+        Send("{Space}")
+        SendLevel(prevLevel)
+    }
+}
+#InputLevel 0
+
+; Any mouse click while holding Space means it was used as a modifier.
+#HotIf WinActive("ahk_exe RelicCardinal.exe") && GetKeyState("Space", "P")
+~*LButton::
+~*RButton::
+~*MButton::
+~*XButton1::
+~*XButton2::
+{
+    global SpaceTapPending
+    SpaceTapPending := false
+}
+#HotIf WinActive("ahk_exe RelicCardinal.exe")
 
 ;------------------------------------------------------------
 ; Backslash behaves as Space
@@ -95,21 +153,58 @@ HotIfWinActive "ahk_exe RelicCardinal.exe" ; #HotIf only applies to :: hotkeys; 
 *\::Send("{Space}")
 
 ;------------------------------------------------------------
-; Ctrl + Number
+; Ctrl + Number / Ctrl tap
+;
+; Tap and release Ctrl alone -> SmartAdd() (add selection to
+; the last control group).
 ;
 ; Hold Ctrl and press multiple numbers:
 ;   1. Send "/" only on the first number
 ;   2. Assign selected units to each number pressed
 ;   3. Reset when Ctrl is released
+;
+; Any Ctrl combo (number, focus key, mouse click, etc.)
+; suppresses the tap action because A_PriorKey will not be
+; a Control key on release.
 ;------------------------------------------------------------
 
 global CtrlGroupsArmed := false
+global CtrlTapPending := false
 
-~Ctrl Up::
+~*LControl::
+~*RControl::
 {
-    global CtrlGroupsArmed
-    CtrlGroupsArmed := false
+    global CtrlTapPending
+    if !CtrlTapPending
+        CtrlTapPending := true
 }
+
+~*LControl Up::
+~*RControl Up::
+{
+    global CtrlGroupsArmed, CtrlTapPending
+    CtrlGroupsArmed := false
+
+    wasPending := CtrlTapPending
+    CtrlTapPending := false
+
+    ; Fire only for a pure Ctrl tap (no other key pressed while held).
+    if (wasPending && (A_PriorKey = "LControl" || A_PriorKey = "RControl"))
+        SmartAdd()
+}
+
+; Any mouse click while holding Ctrl means it's a Ctrl combo, not a tap.
+#HotIf WinActive("ahk_exe RelicCardinal.exe") && (GetKeyState("LControl", "P") || GetKeyState("RControl", "P"))
+~*LButton::
+~*RButton::
+~*MButton::
+~*XButton1::
+~*XButton2::
+{
+    global CtrlTapPending
+    CtrlTapPending := false
+}
+#HotIf WinActive("ahk_exe RelicCardinal.exe")
 
 CtrlNumberKeys := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
 
@@ -120,7 +215,10 @@ for key in CtrlNumberKeys
 
 HandleCtrlNumber(key, *)
 {
-    global CtrlGroupsArmed, LastGroup
+    global CtrlGroupsArmed, CtrlTapPending, LastGroup
+
+    ; This is a Ctrl combo, not a tap.
+    CtrlTapPending := false
 
     ; Ctrl+N assigns to group N, so N is now the "last group" too.
     SetLastGroup(key)
@@ -156,6 +254,9 @@ for key in FocusKeys
 
 HandleCtrlKey(key, *)
 {
+    global CtrlTapPending
+    CtrlTapPending := false
+
     Send("^" . key)
     Sleep(10)
     Send(".")
@@ -165,20 +266,21 @@ HandleCtrlKey(key, *)
 ; F10 + Number
 ;
 ; Assign selected units to a control group WITHOUT sending "/"
+; Disabled: mouse button now sends F10 directly to the game.
 ;------------------------------------------------------------
 
-ControlGroupKeys := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
-
-for key in ControlGroupKeys
-{
-    Hotkey("F10 & " . key, HandleControlGroup.Bind(key))
-}
-
-HandleControlGroup(key, *)
-{
-    SetLastGroup(key)
-    Send("^" . key)
-}
+; ControlGroupKeys := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
+; 
+; for key in ControlGroupKeys
+; {
+;     Hotkey("F10 & " . key, HandleControlGroup.Bind(key))
+; }
+; 
+; HandleControlGroup(key, *)
+; {
+;     SetLastGroup(key)
+;     Send("^" . key)
+; }
 
 ;------------------------------------------------------------
 ; Shift + Middle-click: detach the unit under the cursor
@@ -218,8 +320,10 @@ RaidGroup := 6
 ; group you used, via Alt+N.
 ;
 ; Bare numbers, Ctrl+N and F10+N all update LastGroup.
-; F8 = your lower thumb button, the main smart-add key.
-; F10 is kept as a harmless backup trigger.
+; Tap/release Ctrl alone = smart add (see Ctrl handler above).
+; Any Ctrl+number/focus-key/mouse combo cancels the tap.
+; F10 is kept as a harmless backup trigger (commented out).
+; F8 is passed through to AoE4 for "select all idle military".
 ; The back side button is left untouched for AoE4's
 ; "cancel last production item" (MouseX1).
 ;------------------------------------------------------------
@@ -246,11 +350,18 @@ SmartAdd() {
 }
 
 ; Logitech maps the FORWARD side button (XButton2) to F10.
-; Tap F10 = smart add; hold F10 + number = assign group (F10 & N above).
-F10::SmartAdd()
+; To use F10 as a modifier (tap = smart add, hold+number = assign group),
+; uncomment the block below and keep the "F10 + Number" section enabled.
+; F10::SmartAdd()
+;
+; If you want the mouse button to send plain F10 to the game, leave the
+; F10 hotkey disabled (as it is now). You can also remap the button in
+; Logitech software to send XButton2 and use that instead:
+; XButton2::SmartAdd()
 
-; Lower thumb button (mapped to F8 in Logitech) = smart add.
-F8::SmartAdd()
+;============================================================
+; END AOE4
+;============================================================
 
 HotIfWinActive ; Reset runtime context so later dynamic hotkeys are global
 

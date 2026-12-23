@@ -562,6 +562,7 @@ while ($true) {
             }
             Set-PrimaryWorkAreaOffset -BarHidden $g7Hidden
         }
+        try { [System.IO.File]::WriteAllText('C:\Users\Brandon\.config\yasb\yasb-bar-watch.heartbeat', (Get-Date -Format o)) } catch { }
     }
     Start-Sleep -Milliseconds $intervalMs
 }
