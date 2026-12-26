@@ -1,36 +1,61 @@
 {
-  "$schema": "https://raw.githubusercontent.com/LGUG2Z/komorebi/v0.1.41/schema.json",
-  "app_specific_configuration_path": "$Env:USERPROFILE/applications.json",
-
-  "window_hiding_behaviour": "Cloak",
-  "cross_monitor_move_behaviour": "Insert",
-  "default_workspace_padding": 1,
-  "default_container_padding": 1,
-  "border": true,
-  "border_width": 1,
-  "border_offset": -1,
-  "theme": {
-    "palette": "Base16",
-    "name": "Ashes",
-    "unfocused_border": "Base03",
-    "bar_accent": "Base0D"
-  },
-  "display_index_preferences": {
-    "0": "HCPW400073",
-    "1": "102NTDV8M602"
-  },
-  "monitors": [
-    {
-      "workspaces": [
-        { "name": "1", "layout": "Grid" },
-        { "name": "3", "layout": "Grid" }
-      ]
-    },
-    {
-      "workspaces": [
-        { "name": "2", "layout": "Grid" },
-        { "name": "4", "layout": "Grid" }
-      ]
-    }
-  ]
+    "$schema":  "https://raw.githubusercontent.com/LGUG2Z/komorebi/v0.1.41/schema.json",
+    "app_specific_configuration_path":  "$Env:USERPROFILE/applications.json",
+    "window_hiding_behaviour":  "Cloak",
+    "cross_monitor_move_behaviour":  "Insert",
+    "default_workspace_padding":  1,
+    "default_container_padding":  1,
+    "border":  true,
+    "border_width":  1,
+    "border_offset":  -1,
+    "theme":  {
+                  "palette":  "Base16",
+                  "name":  "Ashes",
+                  "unfocused_border":  "Base03",
+                  "bar_accent":  "Base0D"
+              },
+    "display_index_preferences":  {
+                                      "0":  "HCPW400073",
+                                      "1":  "102NTDV8M602"
+                                  },
+    "manage_rules":  [
+                         {
+                             "kind":  "Exe",
+                             "id":  "Discord.exe",
+                             "matching_strategy":  "Equals"
+                         }
+                     ],
+    "monitors":  [
+                     {
+                         "workspaces":  [
+                                            {
+                                                "name":  "1",
+                                                "layout":  "Grid"
+                                            },
+                                            {
+                                                "name":  "3",
+                                                "layout":  "Grid"
+                                            }
+                                        ]
+                     },
+                     {
+                         "workspaces":  [
+                                            {
+                                                "name":  "2",
+                                                "layout":  "Grid"
+                                            },
+                                            {
+                                                "name":  "4",
+                                                "layout":  "Grid"
+                                            }
+                                        ]
+                     }
+                 ],
+    "floating_applications":  [
+                                  {
+                                      "kind":  "Exe",
+                                      "id":  "vodka.exe",
+                                      "matching_strategy":  "Equals"
+                                  }
+                              ]
 }

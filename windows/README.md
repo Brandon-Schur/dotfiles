@@ -19,35 +19,47 @@ Copy the files in this folder to:
 
 ```
 komorebi/komorebi.json            -> C:\Users\Brandon\komorebi.json
+komorebi/drag-divider.ps1         -> C:\Users\Brandon\.config\komorebi\drag-divider.ps1
 whkd/whkdrc                       -> C:\Users\Brandon\.config\whkdrc
 autohotkey/main.ahk               -> C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\main.ahk
 yasb/config.yaml                  -> C:\Users\Brandon\.config\yasb\config.yaml
 yasb/styles.css                   -> C:\Users\Brandon\.config\yasb\styles.css
+yasb/yasb-bar-watch.ps1           -> C:\Users\Brandon\.config\yasb\yasb-bar-watch.ps1
+startup/*                         -> C:\Users\Brandon\.config\startup\
+startup/watch-yasb-helpers.ps1    -> C:\Users\Brandon\.config\yasb\watch-yasb-helpers.ps1
 ```
 
 Komorebi's static config path can be confirmed with `komorebic configuration`.
 
 ## Startup
 
-Shortcuts in `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`:
+All startup is consolidated into two **Scheduled Tasks** (At log on of the
+interactive user, `MultipleInstances=IgnoreNew`), launched hidden through
+`conhost.exe --headless powershell.exe -NoProfile -WindowStyle Hidden
+-ExecutionPolicy Bypass -File ...` so no terminal window flashes:
 
-| Shortcut | Target | Arguments |
+| Task | Script | Purpose |
 | --- | --- | --- |
-| `komorebi.lnk` | `C:\Program Files\komorebi\bin\komorebic-no-console.exe` | `start --whkd` |
-| `yasb.lnk` | `C:\Program Files\YASB\yasb.exe` | — |
-| `watch-whkd.lnk` | `powershell.exe` | `-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ...\whkd\watch-whkd.ps1` |
-| `game-hotkey-guard.lnk` | `powershell.exe` | `-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ...\whkd\game-hotkey-guard.ps1` |
+| `\Dotfiles\Start Shell` | `startup/start-shell.ps1` | Starts Komorebi (`start --whkd --clean-state`), YASB, and helper watchers in order |
+| `\Dotfiles\Start RunApps` | `startup/run-apps.ps1` | Starts interactive desktop apps |
+
+`start-shell.ps1` is idempotent and starts these helpers only if not already
+running (all under `C:\Users\Brandon\.config\`):
+
+| Helper | Purpose |
+| --- | --- |
+| `yasb\yasb-bar-watch.ps1` | Per-monitor bar hide/show, G7/LG work-area offsets, game padding, Start11 autohide guard |
+| `whkd\watch-whkd.ps1` | Restarts whkd if it exits mid-session |
+| `whkd\game-hotkey-guard.ps1` | Stops whkd while a game is running, restarts it on exit |
+| `komorebi\drag-divider.ps1` | Draggable dividers between tiled columns |
+| `yasb\watch-yasb-helpers.ps1` | Restarts dead or hung helpers (stale heartbeat) |
 
 The original global script is not a shortcut: `main.ahk` sits directly in the
 **all-users** Startup folder (`C:\ProgramData\Microsoft\Windows\Start Menu\
 Programs\Startup\main.ahk`) and is launched via the registered `.ahk`
-association. See [Global hotkeys](#global-hotkeys-mainahk).
-
-`komorebic start --whkd` starts Komorebi and whkd; `watch-whkd.ps1` restarts
-whkd if it exits mid-session (only after Komorebi is running), so hotkeys
-recover without a logout. `game-hotkey-guard.ps1` stops whkd while a game is
-running and restarts it on exit (see below). YASB is the only bar, so `--bar`
-is deliberately omitted from the Komorebi shortcut to avoid a duplicate bar.
+association. See [Global hotkeys](#global-hotkeys-mainahk). No other Startup
+folder shortcuts, HKCU Run entries, or `UserInitMprLogonScript` are used, so
+helpers cannot be triggered twice.
 
 Add `C:\Program Files\komorebi\bin` and `C:\Program Files\whkd\bin` to `PATH`
 so YASB can subscribe to Komorebi's named pipe.

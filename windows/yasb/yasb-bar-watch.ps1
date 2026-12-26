@@ -62,7 +62,7 @@ $script:yasbIds = @()
 # WoW's fullscreen-windowed mode is a normal overlapped window, not WS_POPUP,
 # so the generic immersive test misses it. These processes get a coverage-based
 # exemption when they fill most of a monitor.
-$script:immersiveProcessNames = @('Wow', 'WowClassic', 'Wow-64', 'WoW')
+$script:immersiveProcessNames = @('Wow', 'WowClassic', 'Wow-64', 'WoW', 'vodka')
 $script:immersiveIds = @()
 
 function Write-WatchLog([string]$message) {
@@ -136,6 +136,28 @@ function Test-WorkspaceHasWindow($Workspace, [hashtable]$WindowIds) {
     return $false
 }
 
+# Start11's own taskbar autohide conflicts with Windows native autohide: with
+# both enabled, Shell_TrayWnd slides entirely offscreen and the Start11 bar
+# disappears. Whenever Start11 is the active taskbar using its internal
+# autohide, keep the Windows ABS_AUTOHIDE bit clear (StuckRects3[8] = 2, i.e.
+# ABS_ALWAYSONTOP without ABS_AUTOHIDE). This is checked periodically so an
+# accidental toggle of the Windows setting cannot silently break the taskbar.
+function Assert-Start11AutoHideCompatibility {
+    $ini = 'HKCU:\Software\Stardock\Start8\Start8.ini\Start8'
+    $settingsKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3'
+    $start11 = Get-ItemProperty -Path $ini -ErrorAction SilentlyContinue
+    if (-not $start11 -or "$($start11.EnableS11Taskbar)" -ne '1' -or "$($start11.S11_InternalAutohideMode)" -ne '1') {
+        return
+    }
+    $settings = (Get-ItemProperty -Path $settingsKey -Name Settings -ErrorAction SilentlyContinue).Settings
+    if ($null -eq $settings -or $settings.Length -le 8) { return }
+    if (($settings[8] -band 1) -eq 0) { return }
+
+    $settings[8] = ($settings[8] -band (-bnot 1)) -bor 2
+    Set-ItemProperty -Path $settingsKey -Name Settings -Value $settings -ErrorAction SilentlyContinue
+    Write-WatchLog 'reverted Windows native autohide (conflicts with Start11 autohide)'
+}
+
 function Sync-GamePadding([hashtable]$GameWindows) {
     if ($GameWindows.Count -eq 0 -and -not $script:paddingDirty) { return }
     $state = Get-KomorebiState
@@ -185,6 +207,44 @@ function Set-PrimaryWorkAreaOffset([bool]$BarHidden, [bool]$Force = $false) {
     }
     & $komorebic monitor-work-area-offset 0 0 $offset 0 $offset 2>$null | Out-Null
     $script:primaryOffset = $offset
+}
+
+# LG bar is an appbar (Windows reserves top). The Windows taskbar auto-hides,
+# so no bottom offset is reserved: tiled windows use the full space down to the
+# monitor bottom. Komorebi refreshes its cached Windows work area after resume
+# from hibernation, so the required top offset depends on whether komorebi has
+# picked up the appbar reservation yet. Monitor index 1 is pinned to LG by
+# serial in komorebi.json.
+function Get-SecondaryWorkAreaOffset {
+    $raw = & $komorebic state 2>$null | Out-String
+    if ([string]::IsNullOrWhiteSpace($raw)) { return $null }
+    try {
+        $state = $raw | ConvertFrom-Json
+        $monitor = @($state.monitors.elements)[1]
+        if ($null -ne $monitor) {
+            $reservedTop = 0
+            if ($null -ne $monitor.work_area_size -and $null -ne $monitor.work_area_size.top -and "$($monitor.work_area_size.top)" -ne '') {
+                $reservedTop = [int]$monitor.work_area_size.top
+            }
+            if ($reservedTop -ge 30) { return @{ Top = 0; Bottom = 0 } }
+            # Windows reserves 36px top for the YASB appbar but komorebi hasn't
+            # picked it up yet; compensate both edges so tiled windows stay below
+            # the bar and above the monitor bottom.
+            return @{ Top = 36; Bottom = 36 }
+        }
+    } catch { }
+    return $null
+}
+
+function Set-SecondaryWorkAreaOffset([bool]$Force = $false) {
+    $desired = Get-SecondaryWorkAreaOffset
+    if ($null -eq $desired) { return }
+    $top = $desired.Top
+    $bottom = $desired.Bottom
+    if (-not $Force -and $script:secondaryOffsetTop -eq $top -and $script:secondaryOffsetBottom -eq $bottom) { return }
+    & $komorebic monitor-work-area-offset 1 0 $top 0 $bottom 2>$null | Out-Null
+    $script:secondaryOffsetTop = $top
+    $script:secondaryOffsetBottom = $bottom
 }
 
 # Screen names and monitor handles come from YASB and Win32 respectively.
@@ -312,6 +372,8 @@ function Test-ImmersiveWindow([IntPtr]$hWnd) {
     $wpid = 0
     [void][YasbBarWatchWin32]::GetWindowThreadProcessId($hWnd, [ref]$wpid)
     if ($script:yasbIds -contains $wpid) { return $false }
+    $proc = Get-Process -Id $wpid -ErrorAction SilentlyContinue
+    if ($proc -and $proc.ProcessName -in @('ApplicationFrameHost', 'SystemSettings')) { return $false }
 
     $rect = New-Object YasbBarWatchWin32+RECT
     [void][YasbBarWatchWin32]::GetWindowRect($hWnd, [ref]$rect)
@@ -409,10 +471,13 @@ $lastYasbId = 0
 $lastKomorebiId = 0
 $script:barHidden = @{}
 $script:primaryOffset = $null
+$script:secondaryOffsetTop = $null
+$script:secondaryOffsetBottom = $null
 $script:settleUntil = [datetime]::MinValue
 $script:defaultPadding = Get-DefaultPadding
 $script:paddingDirty = $true
 $loopTicks = 0
+Assert-Start11AutoHideCompatibility
 
 while ($true) {
     if (-not (Test-Path $pauseFile)) {
@@ -432,6 +497,7 @@ while ($true) {
                 $script:defaultPadding = Get-DefaultPadding
                 $script:paddingDirty = $true
                 Set-PrimaryWorkAreaOffset -BarHidden ([bool]$script:barHidden['Odyssey G7']) -Force $true
+                Set-SecondaryWorkAreaOffset -Force $true
             }
         }
 
@@ -556,13 +622,18 @@ while ($true) {
         $loopTicks++
         if ($loopTicks -ge 14) {
             $loopTicks = 0
+            Assert-Start11AutoHideCompatibility
             $g7Hidden = $false
             if ($script:barHidden.ContainsKey('Odyssey G7')) {
                 $g7Hidden = [bool]$script:barHidden['Odyssey G7']
             }
             Set-PrimaryWorkAreaOffset -BarHidden $g7Hidden
+            Set-SecondaryWorkAreaOffset
         }
         try { [System.IO.File]::WriteAllText('C:\Users\Brandon\.config\yasb\yasb-bar-watch.heartbeat', (Get-Date -Format o)) } catch { }
     }
     Start-Sleep -Milliseconds $intervalMs
 }
+
+
+
